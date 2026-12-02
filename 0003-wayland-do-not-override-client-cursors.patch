@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Local Patch <local@patches>
+Date: Wed, 25 Nov 2026 12:59:50 +0800
+Subject: [PATCH] wayland: Do not override client cursors with global startup
+ cursor
+
+Commit 86160202c9 ("wayland: Drop intermediate caching of cursors for
+cursor types") removed the cached pointer->cursor in MetaWaylandPointer,
+causing clutter_sprite_invalidate_cursor() on startup notification
+changes to re-query clutter_backend_get_cursor() for Wayland client
+cursors (including CLUTTER_CURSOR_NONE when a game hides the cursor to
+draw its own).
+
+Because meta_backend_get_cursor() unconditionally applies
+MetaBackend::override-cursor (CLUTTER_CURSOR_WAIT), Wayland clients
+hiding the cursor or using cursor shapes now have their cursor replaced
+with the system loading spinner whenever any startup sequence is pending
+(such as Wine/Proton xdg-activation token requests in GNOME/mutter#5149),
+unlike GNOME 49 / pre-86160202c9 GNOME 50 behavior.
+
+Add meta_backend_get_theme_cursor() without the global cursor override
+for Wayland client cursors, and never override CLUTTER_CURSOR_NONE with
+the global cursor.
+---
+ src/backends/meta-backend-private.h    |  3 +++
+ src/backends/meta-backend.c            | 21 ++++++++++++++++-----
+ src/wayland/meta-wayland-pointer.c     |  8 ++++----
+ src/wayland/meta-wayland-tablet-tool.c |  9 +++++----
+ 4 files changed, 28 insertions(+), 13 deletions(-)
+
+diff --git a/src/backends/meta-backend-private.h b/src/backends/meta-backend-private.h
+index 3512df6..740a875 100644
+--- a/src/backends/meta-backend-private.h
++++ b/src/backends/meta-backend-private.h
+@@ -239,5 +239,8 @@ uint32_t meta_evdev_button_to_clutter (uint32_t evdev_button);
+ META_EXPORT_TEST
+ uint32_t meta_evdev_tool_button_to_clutter (uint32_t evdev_button);
+ 
++ClutterCursor * meta_backend_get_theme_cursor (MetaBackend       *backend,
++                                               ClutterCursorType  cursor_type);
++
+ ClutterCursor * meta_backend_get_cursor (MetaBackend       *backend,
+                                          ClutterCursorType  cursor_type);
+diff --git a/src/backends/meta-backend.c b/src/backends/meta-backend.c
+index e6571ae..7f8d807 100644
+--- a/src/backends/meta-backend.c
++++ b/src/backends/meta-backend.c
+@@ -2161,17 +2161,28 @@ meta_backend_renderdoc_capture (MetaBackend *backend)
+   meta_renderdoc_queue_capture_all (priv->renderdoc);
+ }
+ 
++ClutterCursor *
++meta_backend_get_theme_cursor (MetaBackend       *backend,
++                               ClutterCursorType  cursor_type)
++{
++  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
++
++  return meta_cursor_theme_get_cursor (priv->cursor_theme, cursor_type);
++}
++
+ ClutterCursor *
+ meta_backend_get_cursor (MetaBackend       *backend,
+                          ClutterCursorType  cursor_type)
+ {
+-  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+   ClutterCursorType global_cursor = CLUTTER_CURSOR_INHERIT;
+ 
+-  g_signal_emit (backend, signals[OVERRIDE_CURSOR], 0, &global_cursor);
++  if (cursor_type != CLUTTER_CURSOR_NONE)
++    {
++      g_signal_emit (backend, signals[OVERRIDE_CURSOR], 0, &global_cursor);
+ 
+-  if (global_cursor != CLUTTER_CURSOR_INHERIT)
+-    cursor_type = global_cursor;
++      if (global_cursor != CLUTTER_CURSOR_INHERIT)
++        cursor_type = global_cursor;
++    }
+ 
+-  return meta_cursor_theme_get_cursor (priv->cursor_theme, cursor_type);
++  return meta_backend_get_theme_cursor (backend, cursor_type);
+ }
+diff --git a/src/wayland/meta-wayland-pointer.c b/src/wayland/meta-wayland-pointer.c
+index 409d311..215e447 100644
+--- a/src/wayland/meta-wayland-pointer.c
++++ b/src/wayland/meta-wayland-pointer.c
+@@ -1229,13 +1229,13 @@ meta_wayland_pointer_get_cursor (MetaWaylandPointer *pointer)
+             }
+           else
+             {
+-              cursor = clutter_backend_get_cursor (clutter_backend,
+-                                                   CLUTTER_CURSOR_NONE);
++              cursor = meta_backend_get_theme_cursor (backend,
++                                                      CLUTTER_CURSOR_NONE);
+             }
+           break;
+         case CURSOR_SOURCE_SHAPE:
+-          cursor = clutter_backend_get_cursor (clutter_backend,
+-                                               pointer->cursor_shape);
++          cursor = meta_backend_get_theme_cursor (backend,
++                                                  pointer->cursor_shape);
+           break;
+         case CURSOR_SOURCE_UNSET:
+           cursor = NULL;
+diff --git a/src/wayland/meta-wayland-tablet-tool.c b/src/wayland/meta-wayland-tablet-tool.c
+index d25de93..1ebb99a 100644
+--- a/src/wayland/meta-wayland-tablet-tool.c
++++ b/src/wayland/meta-wayland-tablet-tool.c
+@@ -26,6 +26,7 @@
+ #include <glib.h>
+ #include <wayland-server.h>
+ 
++#include "backends/meta-backend-private.h"
+ #include "backends/meta-cursor-xcursor.h"
+ #include "wayland/meta-wayland-private.h"
+ #include "wayland/meta-wayland-tablet-cursor-surface.h"
+@@ -156,13 +157,13 @@ meta_wayland_tablet_tool_get_cursor (MetaWaylandTabletTool *tool,
+             }
+           else
+             {
+-              cursor = clutter_backend_get_cursor (clutter_backend,
+-                                                   CLUTTER_CURSOR_NONE);
++              cursor = meta_backend_get_theme_cursor (backend,
++                                                      CLUTTER_CURSOR_NONE);
+             }
+           break;
+         case CURSOR_SOURCE_SHAPE:
+-          cursor = clutter_backend_get_cursor (clutter_backend,
+-                                               tool->cursor_shape);
++          cursor = meta_backend_get_theme_cursor (backend,
++                                                  tool->cursor_shape);
+           break;
+         case CURSOR_SOURCE_UNSET:
+           cursor = NULL;
+-- 
+2.56.1

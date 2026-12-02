@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Local Patch <local@patches>
+Date: Wed, 02 Dec 2026 19:49:00 +0800
+Subject: [PATCH] backends/native: Scale touchpad finger scroll speed to 0.7x
+
+Scale horizontal and vertical scroll deltas for finger (touchpad) scroll
+events by 0.7x in notify_continuous_axis(), after checking for zero-delta
+scroll finish events so scroll-stop signaling remains intact while mouse
+wheel, TrackPoint continuous scrolling, and gestures are unaffected.
+---
+ src/backends/native/meta-seat-impl.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/backends/native/meta-seat-impl.c b/src/backends/native/meta-seat-impl.c
+index 1111111111..2222222222 100644
+--- a/src/backends/native/meta-seat-impl.c
++++ b/src/backends/native/meta-seat-impl.c
+@@ -2272,6 +2272,12 @@ notify_continuous_axis (MetaSeatImpl                  *seat_impl,
+         finish_flags |= CLUTTER_SCROLL_FINISHED_VERTICAL;
+     }
+ 
++  if (scroll_source == CLUTTER_SCROLL_SOURCE_FINGER)
++    {
++      dx *= 0.7;
++      dy *= 0.7;
++    }
++
+   meta_seat_impl_notify_scroll_continuous_in_impl (seat_impl, device, time_us,
+                                                    dx, dy,
+                                                    scroll_source, finish_flags);
+-- 
+2.56.1

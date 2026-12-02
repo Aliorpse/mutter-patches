@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Local Patch <local@patches>
+Date: Tue, 24 Nov 2026 20:32:00 +0800
+Subject: [PATCH] clutter/text: Do not grab key focus when clearing preedit
+ text
+
+Clearing preedit during focus-out must not grab key focus back to the
+ClutterText actor. Only grab key focus when a non-empty preedit string
+is being set.
+---
+ clutter/clutter/pango/clutter-text.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/clutter/clutter/pango/clutter-text.c b/clutter/clutter/pango/clutter-text.c
+index 1111111111..2222222222 100644
+--- a/clutter/clutter/pango/clutter-text.c
++++ b/clutter/clutter/pango/clutter-text.c
+@@ -491,7 +491,9 @@ clutter_text_input_focus_set_preedit_text (ClutterInputFocus       *focus,
+ 
+       attr_list = translate_preedit_attributes (clutter_text,
+                                                 style_hints, n_style_hints);
+-      clutter_actor_grab_key_focus (CLUTTER_ACTOR (clutter_text));
++      /* Clearing preedit during focus-out must not grab focus back. */
++      if (preedit_text && *preedit_text)
++        clutter_actor_grab_key_focus (CLUTTER_ACTOR (clutter_text));
+       clutter_text_set_preedit_string (clutter_text, preedit_text,
+                                        attr_list, cursor_pos);
+     }
+-- 
+2.56.1
